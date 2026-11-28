@@ -1,2 +1,22 @@
-# englishImprovePractice
-帮助用户每天完成并记录一套固定的英语训练流程，沉淀英文材料、听写结果、错听原因、句式分析、语法分析和个人复盘，便于后续复习。
+# EchoStep · 每日英语成长
+
+本地优先的英语听力与口语训练系统，覆盖材料朗读、听写纠错、句式语法分析、复述复盘和间隔复习。
+
+## 启动前端
+
+```bash
+npm install
+npm run dev
+```
+
+## 启动分析与评分服务
+
+```bash
+cd backend
+python -m venv .venv
+.venv\\Scripts\\activate
+pip install -r requirements.txt
+uvicorn main:app --reload
+```
+
+访问 `http://localhost:5173`。练习数据保存在浏览器 IndexedDB 中；FastAPI 提供语法初步分析和听写评分。

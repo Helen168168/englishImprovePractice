@@ -1,0 +1,17 @@
+import { createApp } from 'vue'
+import { createPinia } from 'pinia'
+import ElementPlus from 'element-plus'
+import 'element-plus/dist/index.css'
+import './style.css'
+import './layout-overrides.css'
+import './speaking.css'
+import './dictation.css'
+import './practice-layout.css'
+import './share.css'
+import './translation.css'
+import './shadowing.css'
+import './analysis-display.css'
+import App from './App.vue'
+import router from './router'
+
+createApp(App).use(createPinia()).use(router).use(ElementPlus).mount('#app')
