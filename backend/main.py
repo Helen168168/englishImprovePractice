@@ -55,91 +55,217 @@ def dictation_score(body: DictationRequest):
     extra = list((actual - expected).elements())
     total = max(sum(expected.values()), 1)
     score = max(0, round((total - len(missing_with_duplicates) - len(extra) * 0.5) / total * 100))
-    return {"score": score, "missing": missing[:30], "extra": []}
+    function_words = {
+        "a", "an", "the", "am", "is", "are", "was", "were", "be", "been", "being",
+        "to", "of", "for", "from", "in", "on", "at", "by", "with", "and", "or", "but",
+        "that", "this", "it", "i", "you", "he", "she", "we", "they", "do", "does", "did",
+        "have", "has", "had", "will", "would", "can", "could", "should", "not",
+    }
+    missed_function_words = [word for word in missing if word in function_words]
+    missed_content_words = [word for word in missing if word not in function_words]
+    contractions = list(dict.fromkeys(re.findall(r"\b\w+'(?:m|s|re|ve|d|ll|t)\b", body.original.lower())))
+    missed_contractions = [item for item in contractions if item not in body.dictation.lower()]
+
+    reasons = []
+    if score >= 95:
+        reasons.append("整体声音识别和信息保持都很稳定，当前问题更可能是偶发拼写或输入失误，而不是听力理解困难。")
+    elif score >= 80:
+        reasons.append("大意和多数关键词已经听清，失分主要集中在少量声音细节。几个词连在一起读时，你还不太容易把每个词都听清。")
+    else:
+        reasons.append("遗漏内容较多。可能是听到生词或较长的一小段话后，注意力还停在前面，后面的内容就没跟上。")
+    if missed_function_words:
+        examples = "、".join(missed_function_words[:8])
+        reasons.append(f"容易漏掉像 the、to 这样常用的短词（{examples}）。说话时这些词通常读得又轻又快，所以不容易单独听清。")
+    if missed_content_words:
+        examples = "、".join(missed_content_words[:8])
+        reasons.append(f"部分关键词（{examples}）听到声音后，还不能马上认出、写出并想到意思。原因可能是几个词连着读时没听清、单词不熟，或者拼写反应较慢。")
+    if missed_contractions:
+        examples = "、".join(missed_contractions[:6])
+        reasons.append(f"缩写形式（{examples}）没有完整识别。缩写和前后词连读时声音会压缩，建议把它们作为一个声音整体练习。")
+    if extra:
+        examples = "、".join(list(dict.fromkeys(extra))[:8])
+        reasons.append(f"听写中出现了原文没有的词（{examples}）。你可能是根据整句话的意思猜了一个词，或把相近的声音听成了更熟悉的单词。")
+    if not missing and not extra:
+        reasons.append("本次没有明显漏词或多写词，建议下一轮减少暂停次数，检查在连续播放下是否仍能保持准确。")
+    reasons.append("下一轮建议：先完整听一遍，找出需要连在一起理解的小段；再逐句检查没听清的地方；最后跟着困难片段一起读三遍，然后重新听写。")
+    diagnosis = "\n\n".join(f"• {reason}" for reason in reasons)
+    return {"score": score, "missing": missing[:30], "extra": extra[:30], "diagnosis": diagnosis}
 
 @app.post("/api/analyze")
 def analyze(body: TextRequest):
     text = re.sub(r"\s+", " ", body.text).strip()
     sentences = [s.strip(" ,") for s in re.split(r"(?<=[.!?])\s+|(?<=\")\s*,?\s*", text) if s.strip(" ,")]
     phrase_rules = [
-        (r"\bget off\b", "get off + 交通工具", "从交通工具上下来"),
-        (r"\bget on\b", "get on + 交通工具", "登上公交、火车等大型交通工具"),
-        (r"\bcheck (?:my|your|his|her|the) phone\b", "check one's phone", "查看手机"),
-        (r"\bbe prepared for\b", "be prepared for + 名词", "为……做好准备"),
-        (r"\bfigure(?:d)? out\b", "figure out", "想明白、弄清楚"),
-        (r"\blook (?:it|that|this|\w+) up\b", "look ... up", "查找、查询"),
-        (r"\binstead of\b", "instead of", "代替、而不是"),
-        (r"\bof course\b", "of course", "当然；常作插入语"),
-        (r"\bright away\b|\bimmediately\b", "immediately / right away", "立即、马上"),
+        (r"\bget off\b", "get off + 交通工具", "从交通工具上下来", "I get off the subway here."),
+        (r"\bget on\b", "get on + 交通工具", "登上公交、火车等大型交通工具", "We got on the bus."),
+        (r"\bcheck (?:my|your|his|her|our|their|the) phone\b", "check one's phone", "查看手机", "I checked my phone after the meeting."),
+        (r"\bbe prepared for\b", "be prepared for + 名词", "为某件事做好准备", "Be prepared for the interview."),
+        (r"\bfigure(?:d|s|ing)? out\b", "figure out + 名词 / 疑问词", "想明白、弄清楚", "I need to figure out what happened."),
+        (r"\blook (?:it|that|this|them|\w+) up\b", "look + 内容 + up", "查找、查询", "I'll look it up later."),
+        (r"\bmake sure\b", "make sure + 一句话", "确认、确保", "Make sure you lock the door."),
+        (r"\bfind out\b", "find out + 名词 / 疑问词", "查明、发现", "Let's find out why it failed."),
+        (r"\b(?:come|comes|came|coming) up with\b", "come up with + 名词", "想出一个办法或主意", "She came up with a better plan."),
+        (r"\blook forward to\b", "look forward to + 名词 / doing", "期待某事", "I look forward to meeting you."),
+        (r"\bbe used to\b", "be used to + 名词 / doing", "习惯于某事", "I'm used to getting up early."),
+        (r"\bused to\b", "used to + 动词", "过去经常做、现在不再如此", "I used to work from home."),
+        (r"\bbe able to\b", "be able to + 动词", "能够做某事", "You'll be able to use it tomorrow."),
+        (r"\bhave to\b", "have to + 动词", "不得不、需要做某事", "I have to leave now."),
+        (r"\b(?:want|wants|wanted) to\b", "want to + 动词", "想要做某事", "I want to improve my English."),
+        (r"\b(?:need|needs|needed) to\b", "need to + 动词", "需要做某事", "We need to talk."),
+        (r"\b(?:try|tries|tried) to\b", "try to + 动词", "努力或尝试做某事", "Try to speak more slowly."),
+        (r"\binstead of\b", "instead of + 名词 / doing", "用一种选择代替另一种", "Walk instead of taking a taxi."),
+        (r"\bas soon as\b", "as soon as + 一句话", "一……就……", "Call me as soon as you arrive."),
+        (r"\beven though\b", "even though + 一句话", "尽管……仍然……", "I went out even though it was raining."),
+        (r"\bin order to\b", "in order to + 动词", "为了做某事", "I took notes in order to remember it."),
+        (r"\bdepend(?:s|ed|ing)? on\b", "depend on + 名词", "取决于、依靠", "It depends on the weather."),
+        (r"\bdeal(?:s|t|ing)? with\b", "deal with + 名词", "处理、应对", "We need to deal with this problem."),
+        (r"\b(?:pay|pays|paid|paying) attention to\b", "pay attention to + 名词", "注意某事", "Pay attention to the ending sound."),
+        (r"\b(?:hold|holds|held|holding)\s+(?:me|you|him|her|us|them|it|\w+)\s+back\b", "hold + somebody + back", "阻碍某人进步，或让某人无法去做想做的事", "Fear can hold you back."),
+        (r"\b(?:hold|holds|held|holding) back\b", "hold back + 名词 / hold back", "阻止、抑制，或有所保留", "Don't hold back—tell me what you think."),
+        (r"\bpart of\b", "part of + 名词", "某个整体的一部分", "Learning from mistakes is part of the process."),
+        (r"\b(?:allow|allows|allowed|allowing)\s+(?:me|you|him|her|us|them|\w+)\s+to\b", "allow + somebody + to + 动词", "允许或使某人能够做某事", "This job allows me to work from home."),
+        (r"\b(?:am|is|are|was|were|be|been|being)\s+addicted to\b", "be addicted to + 名词 / doing", "对某事上瘾或过度依赖", "He was addicted to checking his phone."),
+        (r"\bgrow further than\b", "grow further than + 比较对象", "比某个阶段成长得更远", "I want to grow further than where I was last year."),
+        (r"\bless enjoyable\b", "less enjoyable", "不那么令人愉快", "The trip was less enjoyable in the rain."),
+        (r"\bin this way\b", "in this way", "以这种方式", "In this way, we can save more time."),
+        (r"\bwithout (?:it|this|that|me|you|him|her|us|them)\b", "without + 名词 / somebody", "没有某人或某物", "I couldn't finish it without your help."),
+        (r"\bof course\b", "of course", "当然", "Of course, I can help."),
+        (r"\bright away\b", "right away", "立即、马上", "I'll do it right away."),
     ]
-    vocab_map = {
-        "subway": "地铁", "dinner": "晚餐", "immediately": "立即", "boss": "老板",
-        "prepared": "准备好的", "meeting": "会议", "suck": "很糟糕、很差劲（口语）",
-        "safer": "更安全的", "circle": "圆形", "square": "正方形", "interesting": "有趣的",
-    }
-    grammar_notes, found_phrases, found_words = [], [], []
-    complex_sentence_count, max_layers = 0, 0
+
+    found_phrases, sentence_structures = [], []
+    seen_structure_types = set()
+    marker_pattern = r"even though|as soon as|so that|in order to|because|although|though|unless|while|when|if|which|who|where|that"
+
+    def chunk_role(chunk: str, index: int) -> str:
+        lower = chunk.lower().lstrip(" ,")
+        if index == 0:
+            return "主要内容"
+        roles = [
+            ("because", "说明原因"), ("although", "表示转折：虽然……"), ("though", "表示转折：虽然……"),
+            ("even though", "表示转折：即使……"), ("if", "说明条件：如果……"),
+            ("unless", "说明条件：除非……"), ("when", "说明时间：当……时"),
+            ("while", "说明时间或对比"), ("as soon as", "说明时间：一……就……"),
+            ("so that", "说明目的或结果"), ("in order to", "说明目的：为了……"),
+            ("which", "补充说明前面的内容"), ("who", "补充说明前面的人"),
+            ("where", "补充说明地点"), ("that", "开始补充或说明前面的内容"),
+        ]
+        for marker, role in roles:
+            if lower.startswith(marker):
+                return role
+        if lower.startswith("and"):
+            return "接着补充另一件事"
+        if lower.startswith("but"):
+            return "转折：但是……"
+        if lower.startswith("so"):
+            return "说明结果：所以……"
+        return "补充信息"
+
+    def explain_that_and_what(sentence: str) -> list[tuple[str, str]]:
+        notes = []
+        relative_that = re.finditer(
+            r"\b([a-z][a-z'-]*)\s+that\s+((?:is|are|was|were|has|have|had|can|could|will|would|may|might|should|[a-z]+(?:s|ed|ing)?)\b[^,.!?]*)",
+            sentence,
+            re.I,
+        )
+        for match in relative_that:
+            noun, detail = match.group(1), match.group(2).strip()
+            notes.append(("relative_that",
+                f"  句式重点：{noun} that {detail}\n"
+                f"  that 的作用：that 指前面的 {noun}，后面的内容用来说明“是哪一个/什么样的 {noun}”。这样可以把两句话合成一句，让描述更紧凑。\n"
+                f"  适合场景：介绍一个人或事物后，继续补充能把它与其他人或事物区分开的信息。\n"
+                f"  可以套用：名词 + that + 对这个名词的说明\n"
+                f"  例句：I need a job that gives me more freedom.（我需要一份能给我更多自由的工作。）"
+            ))
+
+        content_that = re.finditer(
+            r"\b(think|know|believe|feel|hope|say|realize|mean|notice|hear|learn|show|tell|sure)\b([^.!?]*?)\bthat\s+([^.!?]+)",
+            sentence,
+            re.I,
+        )
+        for match in content_that:
+            lead, content = match.group(1), match.group(3).strip(" ,")
+            notes.append(("content_that",
+                f"  句式重点：{lead} that {content}\n"
+                f"  that 的作用：that 后面是具体想法、事实或说话内容，相当于“……这件事”。\n"
+                f"  适合场景：表达“我认为……、我知道……、我发现……”等完整观点。\n"
+                f"  可以套用：think / know / believe / realize + that + 完整内容\n"
+                f"  例句：I realized that I needed more practice.（我意识到自己需要更多练习。）"
+            ))
+
+        for match in re.finditer(
+            r"\b(realization|fact|idea|belief|hope|feeling|news|possibility|truth)\s+that\s+([^.!?]+)",
+            sentence,
+            re.I,
+        ):
+            noun, content = match.group(1), match.group(2).strip(" ,")
+            notes.append(("noun_content_that",
+                f"  句式重点：{noun} that {content}\n"
+                f"  that 的作用：that 后面说明前面这个想法、事实或认识的具体内容。\n"
+                f"  适合场景：先说“一个事实、想法、认识”，再把具体内容完整说出来。\n"
+                f"  可以套用：fact / idea / realization + that + 完整内容\n"
+                f"  例句：I had the feeling that something was wrong.（我感觉有什么地方不对。）"
+            ))
+
+        for match in re.finditer(r"\bwhat\s+((?:i|you|he|she|it|we|they|people|someone)\b\s+[a-z][^,.!?]*)", sentence, re.I):
+            content = match.group(1).strip()
+            notes.append(("what_clause",
+                f"  句式重点：what {content}\n"
+                f"  what 的作用：what 在这里表示“……的事情/东西”，它本身已经包含“那个东西”的意思，前面不需要再加一个名词。\n"
+                f"  适合场景：不知道或不必说出具体事物名称，只想表达“我所想的、你需要的、发生的事情”等内容。\n"
+                f"  可以套用：what + 某人 + 做什么\n"
+                f"  例句：Tell me what you need.（告诉我你需要什么。）"
+            ))
+        for match in re.finditer(r"\bwhere\s+((?:i|you|he|she|it|we|they|people|someone)\b\s+[a-z][^,.!?]*)", sentence, re.I):
+            content = match.group(1).strip()
+            notes.append(("where_clause",
+                f"  句式重点：where {content}\n"
+                f"  where 的作用：where 表示“……所在的位置或阶段”，不一定只指真实地点。\n"
+                f"  适合场景：说明某人目前所处的位置、状态或人生阶段。\n"
+                f"  可以套用：where + 某人 + 当前的动作或状态\n"
+                f"  例句：I'm happy with where I am now.（我对自己目前所处的阶段很满意。）"
+            ))
+        return notes
+
     for sentence in sentences:
         lower = sentence.lower()
-        for regex, phrase, meaning in phrase_rules:
-            if re.search(regex, lower): found_phrases.append(f"`{phrase}`：{meaning}")
-        for word, meaning in vocab_map.items():
-            if re.search(rf"\b{re.escape(word)}\b", lower): found_words.append(f"`{word}`：{meaning}")
+        for regex, template, meaning, example in phrase_rules:
+            match = re.search(regex, lower)
+            if match:
+                found_phrases.append(
+                    f"• 原句短语：{match.group(0)}\n"
+                    f"  可套用：{template}\n"
+                    f"  怎么用：{meaning}\n"
+                    f"  例句：{example}"
+                )
 
-        that_clause = r"\bthat\s+(?=(?:i|you|he|she|it|we|they|there|somebody|someone|people)\b)"
-        other_marker = r"\b(?:which|who|if|when|while|because|although|unless|considering)\b"
-        markers = re.findall(other_marker, lower) + re.findall(that_clause, lower)
-        is_complex = len(markers) >= 1 or len(words(sentence)) >= 20
-        if not is_complex:
-            continue
-        complex_sentence_count += 1
-        max_layers = max(max_layers, len(markers) + 1)
+        chunks = [part.strip(" ,") for part in re.split(rf"(?=\b(?:{marker_pattern})\b)|(?=,\s*(?:and|but|so)\b)", sentence, flags=re.I) if part.strip(" ,")]
+        structure_notes = []
+        for structure_type, note in explain_that_and_what(sentence):
+            if structure_type not in seen_structure_types:
+                seen_structure_types.add(structure_type)
+                structure_notes.append(note)
+        if structure_notes:
+            listening_line = " / ".join(chunks)
+            details = "\n".join(f"  {index + 1}. {chunk} → {chunk_role(chunk, index)}" for index, chunk in enumerate(chunks))
+            sentence_structures.append(
+                f"• 原句：{sentence}\n"
+                f"  听的时候可以这样分段：{listening_line}\n"
+                f"  每一段的作用：\n{details}\n\n"
+                + "\n\n".join(structure_notes)
+            )
 
-        chunks, explanations = [], []
-        main = re.split(rf"(?:{that_clause}|{other_marker})", sentence, maxsplit=1, flags=re.I)[0].strip(" ,")
-        chunks.append(f"- 主句：`{main}`")
-        that_parts = re.findall(r"\bthat\s+((?:i|you|he|she|it|we|they|there|somebody|someone|people)\b.+?)(?=\bthat\s+(?:i|you|he|she|it|we|they|there|somebody|someone|people)\b|\bif\b|\bwhich\b|\bconsidering\b|$)", sentence, re.I)
-        for i, part in enumerate(that_parts, 1):
-            chunks.append(f"- 第{i}层 `that` 从句：`that {part.strip(' ,')}`")
-        if re.search(r"\bif\b", lower):
-            part = re.split(r"\bif\b", sentence, maxsplit=1, flags=re.I)[1].strip(" ,")
-            chunks.append(f"- 条件从句：`if {part}`")
-            explanations.append("`if` 引导条件从句，表达在某个条件下成立的结果。")
-            grammar_notes.append("`if + 从句`：条件从句。听到 if 时要立刻把后面内容作为一个完整意群处理。")
-        if re.search(r"\bwhich\b", lower):
-            part = re.split(r"\bwhich\b", sentence, maxsplit=1, flags=re.I)[1].strip(" ,")
-            chunks.append(f"- `which` 补充说明：`which {part}`")
-            explanations.append("逗号后的 `which` 通常补充说明前面的名词或整件事。")
-            grammar_notes.append("`, which ...`：非限制性定语从句，用来补充说明前面的信息。")
-        if re.search(r"\bconsidering\b", lower):
-            part = re.split(r"\bconsidering\b", sentence, maxsplit=1, flags=re.I)[1].strip(" ,")
-            chunks.append(f"- 背景/原因：`considering {part}`")
-            explanations.append("`considering ...` 表示“考虑到……”，补充背景或原因。")
-            grammar_notes.append("`considering + 从句`：表示“考虑到……”，补充判断的背景。")
-        if that_parts:
-            explanations.append("这里的 `that` 引导内容从句，说明想法、判断或话语的具体内容，不一定是定语从句。")
-            grammar_notes.append("`动词/形容词 + that 从句`：that 后面是完整内容，例如 pretty sure that...、figure out that...。")
-        if re.search(r"\b(am|is|are|'m|'s|'re|was|were|be|been)\s+(?:\w+ed|made)\b", lower):
-            explanations.append("句中含有 `be + 过去分词`，属于被动语态。")
-            grammar_notes.append("`be + 过去分词`：被动语态，听写时 be 动词常弱读，容易漏掉。")
-        nested = len(markers)
-    contractions = list(dict.fromkeys(re.findall(r"\b\w+'(?:m|s|re|ve|d|ll|t)\b", text, re.I)))
-    def unique(items): return list(dict.fromkeys(items))
-    def plain(items): return "\n".join(f"• {item.replace('`', '')}" for item in items)
-    result = "✨ 重点短语\n\n" + (plain(unique(found_phrases)) or "• 暂未识别到预设短语。")
-    result += "\n\n📚 重点单词\n\n" + (plain(unique(found_words)) or "• 可将听写时反复出错的单词补充到这里。")
-    result += "\n\n🧠 语法重点\n\n" + (plain(unique(grammar_notes)) or "• 本段以简单句为主，先关注动词和意群。")
-    summary = []
-    if complex_sentence_count:
-        summary.append(f"这段材料有 {complex_sentence_count} 个复合句，最长约包含 {max_layers} 个信息层级。听写困难主要来自多个从句连续嵌套，大脑容易停留在前一个词，错过后续信息。")
-        summary.append("建议听到 `that`、`if`、`which`、`considering` 等连接词时立即切分意群，先抓主句和从句关系，整块理解后再写，不要边听边逐词翻译。")
-    else:
-        summary.append("这段材料以简单句为主，听写时应优先识别完整意群，避免停留在单个词上。")
-    if contractions:
-        summary.append("缩读形式 " + "、".join(f"`{item}`" for item in contractions) + " 要作为一个声音整体反复跟读，不要拆成两个词辨认。")
-    summary.append("练习顺序：先按意群暂停听写，再对照标记漏听，随后连续播放做影子跟读，最后脱离原文口述句子结构和大意。")
-    result += "\n\n🎧 听写总结与建议\n\n" + "\n\n".join(summary).replace("`", "")
-    return {"analysis": result}
+    def unique(items):
+        return list(dict.fromkeys(items))
+
+    phrases_result = "\n\n".join(unique(found_phrases))
+    structures_result = "\n\n".join(sentence_structures)
+    combined = []
+    if phrases_result:
+        combined.append("✨ 可以用在日常表达里的短语\n\n" + phrases_result)
+    if structures_result:
+        combined.append(f"🧩 句式与长句拆分（共 {len(sentence_structures)} 句）\n\n" + structures_result)
+    return {"analysis": "\n\n".join(combined), "patterns": phrases_result, "structure": structures_result}
 
 @app.post("/api/speaking/analyze")
 def analyze_speaking(body: TextRequest):
@@ -214,7 +340,7 @@ def generate_xiaohongshu(body: XiaohongshuRequest):
 💡 今天整理的重点
 {analysis or '句式分析完成后会补充在这里。'}
 
-今天最大的收获是：听力训练需要练习按意群理解，并让大脑逐渐跳过逐词翻译。听写暴露问题，精听建立声音和意思的连接，跟读帮助熟悉节奏，口述才能检验自己是否真的掌握。
+今天最大的收获是：听英语时，要练习把相关的几个词连在一起理解，不要每听一个词都先翻译成中文。听写能找出没听清的地方，反复听能帮助我把声音和意思对应起来，跟着音频读能熟悉说话节奏，最后用自己的话说出来，才能检验是否真的掌握。
 
 先接受反应慢，再通过重复练习让理解速度一点点追上语速。
 
