@@ -91,7 +91,75 @@ def dictation_score(body: DictationRequest):
     diagnosis = "\n\n".join(f"• {reason}" for reason in reasons)
     return {"score": score, "missing": missing[:30], "extra": extra[:30], "diagnosis": diagnosis}
 
+def concise_analysis(text: str) -> dict[str, str]:
+    """Return only the phrase and sentence-structure fields used by the UI."""
+    normalized = re.sub(r"\s+", " ", text).strip()
+    sentences = [
+        sentence.strip()
+        for sentence in re.split(r"(?<=[.!?])\s+", normalized)
+        if sentence.strip()
+    ]
+
+    phrase_rules = [
+        (r"\bwithout\b", "without + 名词 / 代词 / doing", "没有……，在不做……的情况下", "描述缺少某种条件，或者在不采取某种行动的情况下完成某事。"),
+        (r"\binstead of\b", "instead of + 名词 / 代词 / doing", "代替……，而不是……", "表达用一种选择、行动或事物替代另一种。"),
+        (r"\blook forward to\b", "look forward to + 名词 / doing", "期待……", "表达对未来某件事或某项活动的期待。"),
+        (r"\bbe used to\b", "be used to + 名词 / doing", "习惯于……", "描述已经适应某种事物、状态或行为。"),
+        (r"\bused to\b", "used to + 动词原形", "过去常常……", "描述过去经常发生、但现在通常已经不再发生的事。"),
+        (r"\b(?:hold|holds|held|holding)\s+\w+\s+back\b", "hold + 人 / 事物 + back", "阻碍……，使……无法前进", "描述某个人或某件事成为进步、行动或发展的阻力。"),
+        (r"\bfigure(?:d|s|ing)? out\b", "figure out + 名词 / 疑问词从句", "弄清楚……，想明白……", "表达经过思考后理解问题、找到答案或解决办法。"),
+        (r"\bmake sure\b", "make sure + 完整句子", "确保……，确认……", "提醒自己或他人确认某件事已经完成或某种情况属实。"),
+        (r"\bfind out\b", "find out + 名词 / 疑问词从句", "查明……，发现……", "表达通过询问、调查或观察获得信息。"),
+        (r"\b(?:come|comes|came|coming) up with\b", "come up with + 名词", "想出……", "描述想到一个主意、计划、答案或解决办法。"),
+        (r"\bpay(?:s|ing|ed)? attention to\b", "pay attention to + 名词 / doing", "注意……，留意……", "提醒他人或自己把注意力放在某件事或某个细节上。"),
+    ]
+
+    phrase_items = []
+    for pattern, structure, meaning, scenario in phrase_rules:
+        if re.search(pattern, normalized, re.I):
+            phrase_items.append(
+                f"通用结构：{structure}\n\n"
+                f"中文含义：{meaning}\n\n"
+                f"使用场景：{scenario}"
+            )
+
+    structure_items = []
+    for sentence in sentences:
+        relative = re.search(
+            r"\b((?:the|a|an|this|that|my|your|his|her|our|their)\s+(?:[a-z][a-z'-]*\s+){0,7}[a-z][a-z'-]*)\s+that\s+([^.!?]+)",
+            sentence,
+            re.I,
+        )
+        if relative:
+            antecedent = relative.group(1).strip()
+            antecedent = re.sub(r"^(?:is|are|was|were)\s+", "", antecedent, flags=re.I)
+            antecedent = re.sub(r"^(?:this|that)\s+(?=the\s)", "", antecedent, flags=re.I)
+            structure_items.append(
+                f"原句：{sentence}\n\n"
+                "句式结构：主句 + 名词（短语）+ that + 补充描述\n\n"
+                "语法理解："
+                f"这里的 that 是关系代词，引导定语从句，修饰前面的 {antecedent}，进一步说明是哪个人、哪件事或哪个东西。"
+                "英语习惯先说出描述对象，再补充这个对象的特征；中文则往往先说特征，再说对象。\n\n"
+                "什么时候使用？当你想介绍一个人、一件事或一个东西，并进一步说明它的特征、作用时。"
+            )
+
+    unique_phrases = list(dict.fromkeys(phrase_items))
+    unique_structures = list(dict.fromkeys(structure_items))
+    patterns = "\n\n".join(f"{index}. {item}" for index, item in enumerate(unique_phrases, 1))
+    structure = "\n\n".join(f"{index}. {item}" for index, item in enumerate(unique_structures, 1))
+    return {
+        "analysis": "\n\n".join(part for part in (patterns, structure) if part),
+        "patterns": patterns,
+        "structure": structure,
+    }
+
+
 @app.post("/api/analyze")
+def analyze_concise(body: TextRequest):
+    return concise_analysis(body.text)
+
+
+@app.post("/api/analyze-legacy")
 def analyze(body: TextRequest):
     text = re.sub(r"\s+", " ", body.text).strip()
     sentences = [s.strip(" ,") for s in re.split(r"(?<=[.!?])\s+|(?<=\")\s*,?\s*", text) if s.strip(" ,")]
@@ -287,9 +355,42 @@ def analyze_speaking(body: TextRequest):
     if re.search(r"\bi (?:is|are|has)\b", text, re.I): grammar_notes.append("检查 I 后的动词：通常使用 am / have / 动词原形。")
     if re.search(r"\bhe (?:have|do|go|say)\b", text, re.I): grammar_notes.append("第三人称单数一般需要使用 has / does / goes / says。")
     if not grammar_notes: grammar_notes.append("未发现预设的明显基础语法错误；建议继续关注时态一致性和冠词使用。")
-    strengths = "表达已包含完整内容。" if len(tokens) >= 30 else "已经完成英文口述，这是建立流利度的重要一步。"
-    improvement = "\n".join(f"{i + 1}. {item}" for i, item in enumerate(issues)) or "1. 尝试加入连接词（for example, however, therefore），让观点衔接更自然。\n2. 再录一次，重点改善语速、停顿和重音。"
-    analysis = f"【口述概况】\n共 {len(tokens)} 个英文单词，约 {len(sentences)} 个句子。{strengths}\n\n【语法与表达】\n" + "\n".join(f"• {note}" for note in grammar_notes) + f"\n\n【需要提升】\n{improvement}\n\n【下一次练习建议】\n根据以上建议重新口述一次，并对比两次表达的完整度与流畅度。"
+    if len(tokens) >= 80 and len(issues) <= 1:
+        level = "当前表达已经比较稳定，能够较完整地展开内容；下一阶段可以重点提升表达的自然度和准确性。"
+    elif len(tokens) >= 30:
+        level = "当前已经能够用英语完成一段连续表达，内容基本成形；流畅度、句子衔接和用词仍有提升空间。"
+    else:
+        level = "当前处于口述起步阶段，已经能用英语表达核心意思；下一步先提升内容完整度和连续表达能力。"
+
+    strengths = ["完成了本次英文口述，并表达出了核心内容。"]
+    if len(tokens) >= 30:
+        strengths.append(f"表达达到 {len(tokens)} 个单词，已经具备一定的连续输出能力。")
+    if len(sentences) >= 3:
+        strengths.append(f"使用了约 {len(sentences)} 个句子来组织内容，表达有基本层次。")
+    if not repeated:
+        strengths.append("没有出现明显的高频词汇重复。")
+    if not fillers:
+        strengths.append("没有过度依赖常见填充词。")
+
+    improvements = issues + grammar_notes
+    if not issues:
+        improvements.append("可以加入 for example、however、therefore 等连接表达，让观点衔接更自然。")
+    improvement_text = "\n".join(f"{index + 1}. {item}" for index, item in enumerate(improvements))
+
+    if issues:
+        next_focus = issues[0].replace("：", "，", 1)
+    else:
+        next_focus = "重点练习观点之间的衔接：选用一个连接词重新口述，并注意语速、停顿和重音。"
+
+    analysis = (
+        f"【当前水平怎么样】\n{level}\n"
+        f"本次共口述 {len(tokens)} 个英文单词，约 {len(sentences)} 个句子。\n\n"
+        "【哪些地方发挥得好】\n"
+        + "\n".join(f"{index + 1}. {item}" for index, item in enumerate(strengths))
+        + f"\n\n【哪些地方需要提升】\n{improvement_text}\n\n"
+        f"【下一次重点练习什么】\n{next_focus}\n"
+        "重新口述一次，并对比两次表达的完整度、准确性和流畅度。"
+    )
     return {"analysis": analysis}
 
 def clean_block(value: str) -> str:
