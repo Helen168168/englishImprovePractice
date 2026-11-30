@@ -156,7 +156,10 @@ def concise_analysis(text: str) -> dict[str, str]:
 
 @app.post("/api/analyze")
 def analyze_concise(body: TextRequest):
-    return concise_analysis(body.text)
+    # The full analyzer always includes useful sentence breakdowns for common
+    # structures, while the concise analyzer can legitimately return three
+    # empty fields when none of its small set of rules matches.
+    return analyze(body)
 
 
 @app.post("/api/analyze-legacy")
@@ -204,6 +207,56 @@ def analyze(body: TextRequest):
     found_phrases, sentence_structures = [], []
     seen_structure_types = set()
     marker_pattern = r"even though|as soon as|so that|in order to|because|although|though|unless|while|when|if|which|who|where|that"
+
+    def listening_chunks(sentence: str) -> tuple[list[str], list[str]]:
+        """Build longer meaning groups and shorter 3-7 word dictation groups."""
+        meaning_groups = [
+            part.strip(" ,")
+            for part in re.split(
+                rf"(?=\b(?:{marker_pattern})\b)|(?=,\s*(?:and|but|so)\b)",
+                sentence,
+                flags=re.I,
+            )
+            if part.strip(" ,")
+        ]
+
+        protected_previous = {
+            "a", "an", "the", "this", "that", "these", "those", "my", "your", "his", "her", "its", "our", "their",
+            "am", "is", "are", "was", "were", "be", "been", "being", "do", "does", "did", "have", "has", "had",
+            "can", "could", "will", "would", "shall", "should", "may", "might", "must", "to",
+        }
+        protected_pairs = {
+            ("look", "forward"), ("forward", "to"), ("instead", "of"), ("as", "soon"), ("soon", "as"),
+            ("so", "that"), ("in", "order"), ("order", "to"), ("used", "to"), ("have", "to"),
+            ("because", "of"), ("such", "as"), ("even", "though"), ("rather", "than"),
+        }
+
+        def split_for_dictation(group: str) -> list[str]:
+            tokens = group.split()
+            result: list[str] = []
+            while len(tokens) > 7:
+                candidates = []
+                for position in range(3, min(7, len(tokens) - 1) + 1):
+                    previous = re.sub(r"[^a-z']", "", tokens[position - 1].lower())
+                    following = re.sub(r"[^a-z']", "", tokens[position].lower())
+                    penalty = abs(position - 5)
+                    if previous in protected_previous or (previous, following) in protected_pairs:
+                        penalty += 20
+                    if following in {"and", "but", "or", "so", "because", "although", "though", "if", "when", "while", "that", "which", "who", "where"}:
+                        penalty -= 2
+                    candidates.append((penalty, position))
+                cut = min(candidates)[1]
+                result.append(" ".join(tokens[:cut]))
+                tokens = tokens[cut:]
+            if tokens:
+                if result and len(tokens) < 3:
+                    result[-1] += " " + " ".join(tokens)
+                else:
+                    result.append(" ".join(tokens))
+            return result
+
+        dictation_groups = [short for group in meaning_groups for short in split_for_dictation(group)]
+        return meaning_groups, dictation_groups
 
     def chunk_role(chunk: str, index: int) -> str:
         lower = chunk.lower().lstrip(" ,")
@@ -307,21 +360,36 @@ def analyze(body: TextRequest):
                     f"  例句：{example}"
                 )
 
-        chunks = [part.strip(" ,") for part in re.split(rf"(?=\b(?:{marker_pattern})\b)|(?=,\s*(?:and|but|so)\b)", sentence, flags=re.I) if part.strip(" ,")]
+        chunks, dictation_chunks = listening_chunks(sentence)
         structure_notes = []
         for structure_type, note in explain_that_and_what(sentence):
             if structure_type not in seen_structure_types:
                 seen_structure_types.add(structure_type)
                 structure_notes.append(note)
+        listening_line = " / ".join(chunks)
+        dictation_line = " / ".join(dictation_chunks)
+        details = "\n".join(f"  {index + 1}. {chunk} → {chunk_role(chunk, index)}" for index, chunk in enumerate(chunks))
         if structure_notes:
-            listening_line = " / ".join(chunks)
-            details = "\n".join(f"  {index + 1}. {chunk} → {chunk_role(chunk, index)}" for index, chunk in enumerate(chunks))
-            sentence_structures.append(
-                f"• 原句：{sentence}\n"
-                f"  听的时候可以这样分段：{listening_line}\n"
-                f"  每一段的作用：\n{details}\n\n"
-                + "\n\n".join(structure_notes)
+            grammar_explanation = "\n\n".join(structure_notes)
+        elif len(chunks) > 1:
+            grammar_explanation = (
+                "  句式理解：这句话由一个主要内容和补充信息组成。先抓住第一段的主干，"
+                "再根据连接词判断后面是在补充、转折，还是说明原因、条件或结果。\n"
+                "  可以套用：主句 + 连接词 + 补充内容"
             )
+        else:
+            grammar_explanation = (
+                "  句式理解：这是一个以主语和谓语为核心的完整句子。听的时候先找“谁或什么”，"
+                "再找“做了什么或是什么状态”，其余内容用于补充对象、时间、地点或方式。\n"
+                "  可以套用：主语 + 谓语 + 其他补充信息"
+            )
+        sentence_structures.append(
+            f"• 原句：{sentence}\n"
+            f"  理解意群：{listening_line}\n"
+            f"  听写意群：{dictation_line}\n"
+            f"  每一段的作用：\n{details}\n\n"
+            + grammar_explanation
+        )
 
     def unique(items):
         return list(dict.fromkeys(items))

@@ -2,10 +2,16 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { VideoPlay, VideoPause } from '@element-plus/icons-vue'
 
-const props = defineProps<{ text: string }>()
+const props = withDefaults(defineProps<{ text: string; meaningChunks?: string[]; dictationChunks?: string[]; mode?: 'meaning' | 'dictation' }>(), {
+  meaningChunks: () => [],
+  dictationChunks: () => [],
+  mode: 'meaning',
+})
 const emit = defineEmits<{ started: [] }>()
 const playing = ref(false), speed = ref(1), index = ref(0), progress = ref(0)
 const chunks = computed(() => {
+  const selected = props.mode === 'meaning' ? props.meaningChunks : props.dictationChunks
+  if (selected.length) return selected
   const text = props.text.replace(/\s+/g, ' ').trim()
   if (!text) return []
   if ('Segmenter' in Intl) {
@@ -28,6 +34,7 @@ function speakCurrent() {
 function toggle() { playing.value = !playing.value; if (playing.value) { emit('started'); speakCurrent() } else speechSynthesis.cancel() }
 function seek(value: number) { index.value = Math.min(Math.floor(value / 100 * chunks.value.length), Math.max(0, chunks.value.length - 1)); progress.value = value; if (playing.value) speakCurrent() }
 watch(speed, () => { if (playing.value) speakCurrent() })
+watch(() => props.mode, () => { stop(); index.value = 0; progress.value = 0 })
 watch(() => props.text, () => { stop(); index.value = 0; progress.value = 0 })
 onBeforeUnmount(stop)
 </script>
