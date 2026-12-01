@@ -2,7 +2,8 @@
 > english-improve-practice@1.0.0 dev
 > vite --host 127.0.0.1
 
+Port 5173 is in use, trying another one...
 
-  VITE v6.4.6  ready in 424 ms
+  VITE v6.4.6  ready in 596 ms
 
-  ➜  Local:   http://127.0.0.1:5173/
+  ➜  Local:   http://127.0.0.1:5174/

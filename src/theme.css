@@ -1,0 +1,59 @@
+:root {
+  --app-background: #FAF7EF;
+  --app-theme: #DCEADF;
+  --app-ink: #174F38;
+  background: var(--app-background);
+}
+
+body,
+.shell {
+  background: var(--app-background);
+}
+
+.sidebar {
+  background: var(--app-theme);
+  color: var(--app-ink);
+}
+
+.brand small,
+.motto {
+  color: #527161;
+}
+
+.logo {
+  background: #B8CFBD;
+}
+
+.sidebar nav a {
+  color: #315F4C;
+}
+
+.sidebar nav a.router-link-active {
+  background: var(--app-ink);
+  color: #FFFFFF;
+}
+
+.motto {
+  border-top-color: #B8CDBD;
+}
+
+.el-button--primary {
+  --el-button-bg-color: #DCEADF;
+  --el-button-border-color: #B8CDBD;
+  --el-button-text-color: #174F38;
+  --el-button-hover-bg-color: #CBDED0;
+  --el-button-hover-border-color: #9FBEA8;
+  --el-button-hover-text-color: #174F38;
+  --el-button-active-bg-color: #BDD4C3;
+  --el-button-active-border-color: #8EAE98;
+  --el-button-active-text-color: #174F38;
+}
+
+.steps span,
+.player,
+.hidden-original,
+.listening-guide,
+.share-section,
+.analysis-empty {
+  background-color: var(--app-theme);
+}

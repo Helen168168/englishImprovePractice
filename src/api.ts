@@ -12,7 +12,7 @@ export async function scoreDictation(original: string, dictation: string) {
 export async function analyzeSpeaking(text: string) {
   const { data } = await api.post<{ analysis: string }>('/speaking/analyze', { text }); return data.analysis
 }
-export async function generateXiaohongshu(payload: Record<string, string>) {
+export async function generateXiaohongshu(payload: Record<string, string | number>) {
   const { data } = await api.post<{ content: string }>('/xiaohongshu/generate', payload); return data.content
 }
 export async function translateToChinese(text: string) {

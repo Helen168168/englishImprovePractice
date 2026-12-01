@@ -159,14 +159,18 @@ async function analyzeOralSummary() {
   finally { speakingAnalysis.value = false }
 }
 async function generatePost() {
-  if (!form.mistakes.trim()) return ElMessage.warning('请先完成听写原因分析')
+  if (!form.original.trim() || !form.dictation.trim()) return ElMessage.warning('请先完成英文原文和听写内容')
   form.todayChallenges = form.mistakes
   form.longTermProblems = fixedLongTermProblems
   generatingPost.value = true
   try {
+    const dictationResult = await scoreDictation(form.original, form.dictation)
+    score.value = dictationResult.score
+    form.mistakes = dictationResult.diagnosis
     form.xiaohongshuContent = await generateXiaohongshu({
       title: form.title, todayChallenges: form.mistakes, longTermProblems: fixedLongTermProblems,
-      practiceSteps: form.practiceSteps, original: form.original, mistakes: form.mistakes,
+      practiceSteps: form.practiceSteps, original: form.original, dictation: form.dictation,
+      score: dictationResult.score, reflection: form.reflection, mistakes: form.mistakes,
       patterns: form.analysis, structure: '', grammar: '',
     })
     ElMessage.success('小红书内容已生成')

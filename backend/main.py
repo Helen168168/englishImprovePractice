@@ -1,5 +1,6 @@
 import re
 import json
+from difflib import SequenceMatcher
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 from collections import Counter
@@ -23,6 +24,9 @@ class XiaohongshuRequest(BaseModel):
     longTermProblems: str = Field(default="", max_length=5000)
     practiceSteps: str = Field(default="", max_length=1000)
     original: str = Field(default="", max_length=30000)
+    dictation: str = Field(default="", max_length=30000)
+    score: int | None = Field(default=None, ge=0, le=100)
+    reflection: str = Field(default="", max_length=10000)
     mistakes: str = Field(default="", max_length=5000)
     patterns: str = Field(default="", max_length=10000)
     structure: str = Field(default="", max_length=10000)
@@ -471,47 +475,93 @@ def xiaohongshu_plain_text(value: str) -> str:
     value = value.replace("`", "").replace("**", "")
     return re.sub(r"\n{3,}", "\n\n", value).strip()
 
+def dictation_differences(original: str, dictation: str) -> tuple[list[tuple[str, str]], list[str], list[str]]:
+    expected = words(original)
+    actual = words(dictation)
+    replacements: list[tuple[str, str]] = []
+    missing: list[str] = []
+    extra: list[str] = []
+    for tag, i1, i2, j1, j2 in SequenceMatcher(None, expected, actual).get_opcodes():
+        if tag == "replace":
+            replacements.append((" ".join(expected[i1:i2]), " ".join(actual[j1:j2])))
+        elif tag == "delete":
+            missing.append(" ".join(expected[i1:i2]))
+        elif tag == "insert":
+            extra.append(" ".join(actual[j1:j2]))
+    return replacements, missing, extra
+
 @app.post("/api/xiaohongshu/generate")
 def generate_xiaohongshu(body: XiaohongshuRequest):
-    title = body.title.strip() or "今天的英语听力练习复盘"
-    candidates = [
-        "听懂单词却听不懂整句",
-        "英语听力卡住我的3个瞬间",
-        "能听能说为什么还是写不出",
-        "我终于找到听力跟不上的原因",
-        "这套英语精听流程我会继续练",
-    ]
-    material = body.original.strip()
-    if len(material) > 360: material = material[:360].rstrip() + "…"
-    analysis = xiaohongshu_plain_text(body.patterns.strip() or body.structure.strip() or body.grammar.strip())
-    if len(analysis) > 500: analysis = analysis[:500].rstrip() + "…"
-    number_icons = ["①", "②", "③", "④", "⑤"]
-    content = f"""标题候选（任选一个）
-{chr(10).join(f'{number_icons[i]} {item}' for i, item in enumerate(candidates))}
+    day_match = re.search(r"第\s*(\d+)\s*天", body.title) or re.search(r"(\d+)", body.title)
+    day = day_match.group(1) if day_match else "1"
+    replacements, missing, extra = dictation_differences(body.original, body.dictation)
+    reflection = xiaohongshu_plain_text(body.reflection)
 
-—— 正文 ——
-今天练英语时，我发现真正难的并不只是“听不见”，还有听见以后反应不过来。
+    if replacements:
+        discovery = "听见了，为什么还是写不对？"
+    elif missing:
+        discovery = "漏掉的小词，比生词更难抓"
+    elif extra:
+        discovery = "听不清时，我又开始靠意思猜"
+    else:
+        discovery = "连续听懂，比逐词听懂更重要"
+
+    score_sentence = f"今天听写得了 {body.score} 分。" if body.score is not None else ""
+    if replacements:
+        first_expected, first_actual = replacements[0]
+        finding = f"对照原文后，最明显的是：原文里的“{first_expected}”，我写成了“{first_actual}”。"
+    elif missing:
+        finding = f"对照原文后，我最明显地漏掉了“{missing[0]}”。"
+    elif extra:
+        finding = f"对照原文后，我发现自己多写了原文没有的“{extra[0]}”。"
+    else:
+        finding = "对照原文后，这次没有发现明显的漏词、错词或多写词。"
+
+    blockers: list[str] = []
+    if replacements:
+        expected, actual = replacements[0]
+        blockers.append(f"**声音和拼写没有对上**\n原文是“{expected}”，我写成了“{actual}”。我猜可能是连读时没有把声音切分准确，也可能是拼写反应慢了一步。")
+    if missing:
+        blockers.append(f"**短语中间出现了漏词**\n原文里的“{missing[0]}”没有写出来。当时我可能还在处理前面的声音，后面的词已经过去了。")
+    if extra:
+        blockers.append(f"**没听清时按意思补了词**\n我写了“{extra[0]}”，但原文里没有。我猜这是声音不确定时，用熟悉的表达补全了句子。")
+    if len(blockers) < 2 and reflection:
+        reflection_line = next((line.strip("• 1234567890.、") for line in reflection.splitlines() if len(line.strip()) >= 12), "")
+        if reflection_line:
+            blockers.append(f"**复盘时发现的注意力问题**\n{reflection_line}")
+    if not blockers:
+        blockers.append("**准确不等于已经听稳**\n这次对照没有明显错词，下一轮我想减少暂停，看看连续播放时能不能保持同样的准确度。")
+
+    actions: list[str] = ["1. 先完整听一遍，只抓句子的主题和语气，不急着逐词翻译。"]
+    if missing:
+        actions.append(f"2. 把包含“{missing[0]}”的短语单独重听，先按短语切分，再补回漏掉的声音。")
+    elif replacements:
+        actions.append(f"2. 对比“{replacements[0][0]}”和我写下的“{replacements[0][1]}”，跟读最卡的片段三遍。")
+    else:
+        actions.append("2. 按短语重听最不确定的一段，确认每个声音和单词的对应关系。")
+    actions.append("3. 关掉原文连续听一次，再完整重写，检查自己能不能跟住后半句。")
+
+    if missing:
+        goal = "下次遇到一个词没反应过来，我先让它过去，看看能不能多跟住后面的半句话。"
+    elif replacements:
+        goal = "下次我想验证：先听完整个短语，再落笔，能不能少一次声音和拼写对不上的情况。"
+    else:
+        goal = "下次我想减少暂停次数，看看连续播放时还能不能保持这次的准确度。"
+
+    content = f"""英语听写第 {day} 天｜{discovery}
+
+{score_sentence}{finding}
+这次不把所有错误都摊开讲，只记下最值得复盘的几个瞬间。
 
 📌 今天卡在哪里
-{clean_block(body.todayChallenges)}
 
-🧩 我一直存在的问题
-{clean_block(body.longTermProblems)}
+{chr(10).join(blockers[:3])}
 
-以前我会逐个单词翻译，一旦卡在某个词上，后面的整句话就过去了。遇到复合句时，前半句刚理解，后半句又接不上。每个词好像都听到了，组合起来却迟迟想不出中文意思。
+🎧 下一轮，我想这样练
 
-🎧 我现在的练习流程
-{clean_block(body.practiceSteps)}
+{chr(10).join(actions)}
 
-📝 今天的练习材料
-{material or '练习材料已记录在当天的学习笔记中。'}
+{goal}
 
-💡 今天整理的重点
-{analysis or '句式分析完成后会补充在这里。'}
-
-今天最大的收获是：听英语时，要练习把相关的几个词连在一起理解，不要每听一个词都先翻译成中文。听写能找出没听清的地方，反复听能帮助我把声音和意思对应起来，跟着音频读能熟悉说话节奏，最后用自己的话说出来，才能检验是否真的掌握。
-
-先接受反应慢，再通过重复练习让理解速度一点点追上语速。
-
-#英语学习 #英语听力 #英语口语 #每日英语 #精听训练 #学习复盘 #自我提升"""
+#英语学习 #英语听力 #英语听写 #精听训练 #每日英语 #学习复盘"""
     return {"content": content}
