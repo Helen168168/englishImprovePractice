@@ -497,71 +497,42 @@ def generate_xiaohongshu(body: XiaohongshuRequest):
     replacements, missing, extra = dictation_differences(body.original, body.dictation)
     reflection = xiaohongshu_plain_text(body.reflection)
 
-    if replacements:
-        discovery = "听见了，为什么还是写不对？"
-    elif missing:
-        discovery = "漏掉的小词，比生词更难抓"
-    elif extra:
-        discovery = "听不清时，我又开始靠意思猜"
-    else:
-        discovery = "连续听懂，比逐词听懂更重要"
-
-    score_sentence = f"今天听写得了 {body.score} 分。" if body.score is not None else ""
-    if replacements:
-        first_expected, first_actual = replacements[0]
-        finding = f"对照原文后，最明显的是：原文里的“{first_expected}”，我写成了“{first_actual}”。"
-    elif missing:
-        finding = f"对照原文后，我最明显地漏掉了“{missing[0]}”。"
-    elif extra:
-        finding = f"对照原文后，我发现自己多写了原文没有的“{extra[0]}”。"
-    else:
-        finding = "对照原文后，这次没有发现明显的漏词、错词或多写词。"
-
+    score_phrase = f"，听写得分{body.score}分" if body.score is not None else ""
     blockers: list[str] = []
     if replacements:
         expected, actual = replacements[0]
-        blockers.append(f"**声音和拼写没有对上**\n原文是“{expected}”，我写成了“{actual}”。我猜可能是连读时没有把声音切分准确，也可能是拼写反应慢了一步。")
+        blockers.append(f"声音和拼写没对上\n原文是“{expected}”，我写成了“{actual}”。几个词连在一起读时，我没有听清每个词，拼写也慢了一步。")
     if missing:
-        blockers.append(f"**短语中间出现了漏词**\n原文里的“{missing[0]}”没有写出来。当时我可能还在处理前面的声音，后面的词已经过去了。")
+        blockers.append(f"听到后面，漏了词\n原文里的“{missing[0]}”没有写出来。我可能还在想前面听到的内容，后面的词已经过去了。")
     if extra:
-        blockers.append(f"**没听清时按意思补了词**\n我写了“{extra[0]}”，但原文里没有。我猜这是声音不确定时，用熟悉的表达补全了句子。")
+        blockers.append(f"没听清，按意思补了词\n我写了“{extra[0]}”，但原文里没有。声音不确定时，我可能用自己熟悉的说法补全了句子。")
     if len(blockers) < 2 and reflection:
         reflection_line = next((line.strip("• 1234567890.、") for line in reflection.splitlines() if len(line.strip()) >= 12), "")
         if reflection_line:
-            blockers.append(f"**复盘时发现的注意力问题**\n{reflection_line}")
+            blockers.append(f"复盘时发现的问题\n{reflection_line}")
     if not blockers:
-        blockers.append("**准确不等于已经听稳**\n这次对照没有明显错词，下一轮我想减少暂停，看看连续播放时能不能保持同样的准确度。")
+        blockers.append("这次对照没有发现明显错误\n对照原文后，没有发现明确的错词、漏词或多写内容。")
 
-    actions: list[str] = ["1. 先完整听一遍，只抓句子的主题和语气，不急着逐词翻译。"]
-    if missing:
-        actions.append(f"2. 把包含“{missing[0]}”的短语单独重听，先按短语切分，再补回漏掉的声音。")
-    elif replacements:
-        actions.append(f"2. 对比“{replacements[0][0]}”和我写下的“{replacements[0][1]}”，跟读最卡的片段三遍。")
+    if replacements:
+        closing_quote = "犯错不是退步，而是听力正在变清晰的证据。"
+        closing_quote_en = "Mistakes are proof that your listening is becoming clearer."
+    elif missing:
+        closing_quote = "今天多听懂一个词，明天就能多跟住一句话。"
+        closing_quote_en = "One more word today can become one more sentence tomorrow."
+    elif extra:
+        closing_quote = "慢一点没关系，每一次认真听完都在靠近进步。"
+        closing_quote_en = "It is okay to go slowly. Every careful listen moves you forward."
     else:
-        actions.append("2. 按短语重听最不确定的一段，确认每个声音和单词的对应关系。")
-    actions.append("3. 关掉原文连续听一次，再完整重写，检查自己能不能跟住后半句。")
+        closing_quote = "坚持比完美更重要，今天的练习正在成就更自信的自己。"
+        closing_quote_en = "Consistency matters more than perfection."
 
-    if missing:
-        goal = "下次遇到一个词没反应过来，我先让它过去，看看能不能多跟住后面的半句话。"
-    elif replacements:
-        goal = "下次我想验证：先听完整个短语，再落笔，能不能少一次声音和拼写对不上的情况。"
-    else:
-        goal = "下次我想减少暂停次数，看看连续播放时还能不能保持这次的准确度。"
+    numbered_blockers = "\n\n".join(f"{index}. {blocker}" for index, blocker in enumerate(blockers[:3], 1))
 
-    content = f"""英语听写第 {day} 天｜{discovery}
+    content = f"""英文听写打卡第{day}天{score_phrase}，记录值得复盘的瞬间。
 
-{score_sentence}{finding}
-这次不把所有错误都摊开讲，只记下最值得复盘的几个瞬间。
+{numbered_blockers}
 
-📌 今天卡在哪里
+{closing_quote}-{closing_quote_en}
 
-{chr(10).join(blockers[:3])}
-
-🎧 下一轮，我想这样练
-
-{chr(10).join(actions)}
-
-{goal}
-
-#英语学习 #英语听力 #英语听写 #精听训练 #每日英语 #学习复盘"""
+#英语学习打卡 #英语听力 #英语口语 #每日英语 #精听训练 #学习复盘 #自我提升"""
     return {"content": content}

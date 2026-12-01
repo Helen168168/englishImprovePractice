@@ -42,7 +42,20 @@ onBeforeUnmount(stop)
 <template>
   <section class="player">
     <button class="play" :disabled="!text.trim()" @click="toggle"><el-icon><VideoPause v-if="playing"/><VideoPlay v-else/></el-icon></button>
-    <div class="track"><div class="track-head"><b>{{ playing ? '正在朗读' : '准备就绪' }}</b><span>{{ Math.round(progress) }}%</span></div><el-slider v-model="progress" :show-tooltip="false" @change="seek" /></div>
-    <el-segmented v-model="speed" :options="[{label:'1×',value:1},{label:'1.5×',value:1.5},{label:'2×',value:2}]" />
+    <div class="track"><el-slider v-model="progress" :show-tooltip="false" @change="seek" /></div>
+    <div class="speed-wrap"><el-segmented class="speed-control" v-model="speed" :options="[{label:'1×',value:1},{label:'1.5×',value:1.5},{label:'2×',value:2}]" /></div>
   </section>
 </template>
+
+<style scoped>
+.player{min-height:48px;margin:10px 0 16px;padding:5px 12px;gap:12px;border:1px solid #c9d9cd;border-radius:999px;background:rgba(220,234,223,.72);box-shadow:0 5px 16px rgba(23,79,56,.05)}
+.play{width:32px;height:32px;font-size:15px;flex:0 0 32px;background:#174F38;color:#fff}
+.track-head{font-size:12px}
+.track :deep(.el-slider__button){width:10px;height:10px;border-width:2px}
+.speed-wrap{display:flex;align-items:center;padding:0;border:0;background:transparent;box-shadow:none}
+.speed-control{--el-segmented-bg-color:transparent;--el-segmented-item-selected-bg-color:transparent;--el-border-radius-base:999px;min-height:19px;padding:0}
+.speed-control :deep(.el-segmented__item){min-width:44px;min-height:19px;padding:0 5px;border-radius:999px;color:#527161;font-size:10px;font-weight:700;white-space:nowrap;transition:.2s ease}
+.speed-control :deep(.el-segmented__item:hover){color:#174F38;background:transparent}
+.speed-control :deep(.el-segmented__item-selected),.speed-control :deep(.el-segmented__item.is-selected){color:#174F38;background:transparent;font-weight:900}
+@media(max-width:600px){.speed-wrap{width:100%;justify-content:space-between}.speed-control{flex:1}.speed-control :deep(.el-segmented__group){width:100%}.speed-control :deep(.el-segmented__item){flex:1}}
+</style>

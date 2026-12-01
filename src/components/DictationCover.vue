@@ -78,7 +78,7 @@ async function download() {
   const comparisonDataUrl = await toPng(comparisonPoster.value, exportOptions)
   saveImage(coverDataUrl, `英语听写-${props.date || '今日'}-${props.score}分-第1页.png`)
   saveImage(comparisonDataUrl, `英语听写-${props.date || '今日'}-听写对照-第2页.png`)
-  return comparisonDataUrl
+  return { cover: coverDataUrl, comparison: comparisonDataUrl }
 }
 
 defineExpose({ download })

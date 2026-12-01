@@ -37,7 +37,42 @@ body,
   border-top-color: #B8CDBD;
 }
 
-.el-button--primary {
+.el-button {
+  --el-button-bg-color: #DCEADF;
+  --el-button-border-color: #B8CDBD;
+  --el-button-text-color: #174F38;
+  --el-button-outline-color: rgba(23, 79, 56, 0.18);
+  --el-button-hover-bg-color: #CBDED0;
+  --el-button-hover-border-color: #9FBEA8;
+  --el-button-hover-text-color: #174F38;
+  --el-button-active-bg-color: #BDD4C3;
+  --el-button-active-border-color: #8EAE98;
+  --el-button-active-text-color: #174F38;
+  --el-button-disabled-bg-color: #EEF3EA;
+  --el-button-disabled-border-color: #D7E1D4;
+  --el-button-disabled-text-color: #94A89B;
+}
+
+.el-button--primary,
+.el-button--success,
+.el-button--warning,
+.el-button--danger,
+.el-button--info {
+  --el-button-bg-color: #174F38;
+  --el-button-border-color: #174F38;
+  --el-button-text-color: #FFFFFF;
+  --el-button-hover-bg-color: #24664A;
+  --el-button-hover-border-color: #24664A;
+  --el-button-hover-text-color: #FFFFFF;
+  --el-button-active-bg-color: #103D2B;
+  --el-button-active-border-color: #103D2B;
+  --el-button-active-text-color: #FFFFFF;
+  --el-button-disabled-bg-color: #AFC6B8;
+  --el-button-disabled-border-color: #AFC6B8;
+  --el-button-disabled-text-color: #F7FAF7;
+}
+
+.el-button.is-plain {
   --el-button-bg-color: #DCEADF;
   --el-button-border-color: #B8CDBD;
   --el-button-text-color: #174F38;
@@ -47,6 +82,26 @@ body,
   --el-button-active-bg-color: #BDD4C3;
   --el-button-active-border-color: #8EAE98;
   --el-button-active-text-color: #174F38;
+}
+
+.el-button:not(.is-disabled):active {
+  background: #103D2B;
+  border-color: #103D2B;
+  color: #FFFFFF;
+}
+
+.el-radio-button__original-radio:checked + .el-radio-button__inner {
+  background-color: #174F38;
+  border-color: #174F38;
+  box-shadow: -1px 0 0 0 #174F38;
+  color: #FFFFFF;
+}
+
+input::placeholder,
+textarea::placeholder,
+.el-input__inner::placeholder,
+.el-textarea__inner::placeholder {
+  font-size: 12px !important;
 }
 
 .steps span,
