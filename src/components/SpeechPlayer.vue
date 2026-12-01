@@ -2,16 +2,13 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { VideoPlay, VideoPause } from '@element-plus/icons-vue'
 
-const props = withDefaults(defineProps<{ text: string; meaningChunks?: string[]; dictationChunks?: string[]; mode?: 'meaning' | 'dictation' }>(), {
+const props = withDefaults(defineProps<{ text: string; meaningChunks?: string[] }>(), {
   meaningChunks: () => [],
-  dictationChunks: () => [],
-  mode: 'meaning',
 })
 const emit = defineEmits<{ started: [] }>()
 const playing = ref(false), speed = ref(1), index = ref(0), progress = ref(0)
 const chunks = computed(() => {
-  const selected = props.mode === 'meaning' ? props.meaningChunks : props.dictationChunks
-  if (selected.length) return selected
+  if (props.meaningChunks.length) return props.meaningChunks
   const text = props.text.replace(/\s+/g, ' ').trim()
   if (!text) return []
   if ('Segmenter' in Intl) {
@@ -34,7 +31,6 @@ function speakCurrent() {
 function toggle() { playing.value = !playing.value; if (playing.value) { emit('started'); speakCurrent() } else speechSynthesis.cancel() }
 function seek(value: number) { index.value = Math.min(Math.floor(value / 100 * chunks.value.length), Math.max(0, chunks.value.length - 1)); progress.value = value; if (playing.value) speakCurrent() }
 watch(speed, () => { if (playing.value) speakCurrent() })
-watch(() => props.mode, () => { stop(); index.value = 0; progress.value = 0 })
 watch(() => props.text, () => { stop(); index.value = 0; progress.value = 0 })
 onBeforeUnmount(stop)
 </script>
@@ -53,9 +49,10 @@ onBeforeUnmount(stop)
 .track-head{font-size:12px}
 .track :deep(.el-slider__button){width:10px;height:10px;border-width:2px}
 .speed-wrap{display:flex;align-items:center;padding:0;border:0;background:transparent;box-shadow:none}
-.speed-control{--el-segmented-bg-color:transparent;--el-segmented-item-selected-bg-color:transparent;--el-border-radius-base:999px;min-height:19px;padding:0}
+.speed-control{--el-segmented-bg-color:transparent;--el-segmented-item-selected-bg-color:transparent;--el-segmented-item-selected-color:#174F38;--el-border-radius-base:999px;min-height:19px;padding:0}
 .speed-control :deep(.el-segmented__item){min-width:44px;min-height:19px;padding:0 5px;border-radius:999px;color:#527161;font-size:10px;font-weight:700;white-space:nowrap;transition:.2s ease}
 .speed-control :deep(.el-segmented__item:hover){color:#174F38;background:transparent}
-.speed-control :deep(.el-segmented__item-selected),.speed-control :deep(.el-segmented__item.is-selected){color:#174F38;background:transparent;font-weight:900}
+.speed-control :deep(.el-segmented__item-selected),.speed-control :deep(.el-segmented__item.is-selected){color:#174F38!important;background:transparent;font-weight:900}
+.speed-control :deep(.el-segmented__item.is-selected .el-segmented__item-label),.speed-control :deep(.el-segmented__item-selected .el-segmented__item-label){color:#174F38!important;font-weight:900}
 @media(max-width:600px){.speed-wrap{width:100%;justify-content:space-between}.speed-control{flex:1}.speed-control :deep(.el-segmented__group){width:100%}.speed-control :deep(.el-segmented__item){flex:1}}
 </style>

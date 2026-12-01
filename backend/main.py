@@ -56,43 +56,23 @@ def dictation_score(body: DictationRequest):
     expected, actual = Counter(words(body.original)), Counter(words(body.dictation))
     missing_with_duplicates = list((expected - actual).elements())
     missing = list(dict.fromkeys(missing_with_duplicates))
-    extra = list((actual - expected).elements())
+    extra_with_duplicates = list((actual - expected).elements())
+    extra = list(dict.fromkeys(extra_with_duplicates))
     total = max(sum(expected.values()), 1)
-    score = max(0, round((total - len(missing_with_duplicates) - len(extra) * 0.5) / total * 100))
-    function_words = {
-        "a", "an", "the", "am", "is", "are", "was", "were", "be", "been", "being",
-        "to", "of", "for", "from", "in", "on", "at", "by", "with", "and", "or", "but",
-        "that", "this", "it", "i", "you", "he", "she", "we", "they", "do", "does", "did",
-        "have", "has", "had", "will", "would", "can", "could", "should", "not",
-    }
-    missed_function_words = [word for word in missing if word in function_words]
-    missed_content_words = [word for word in missing if word not in function_words]
-    contractions = list(dict.fromkeys(re.findall(r"\b\w+'(?:m|s|re|ve|d|ll|t)\b", body.original.lower())))
-    missed_contractions = [item for item in contractions if item not in body.dictation.lower()]
+    score = max(0, round((total - len(missing_with_duplicates) - len(extra_with_duplicates) * 0.5) / total * 100))
 
-    reasons = []
-    if score >= 95:
-        reasons.append("整体声音识别和信息保持都很稳定，当前问题更可能是偶发拼写或输入失误，而不是听力理解困难。")
-    elif score >= 80:
-        reasons.append("大意和多数关键词已经听清，失分主要集中在少量声音细节。几个词连在一起读时，你还不太容易把每个词都听清。")
+    missing_text = "、".join(missing[:30]) if missing else "无"
+    extra_text = "、".join(extra[:30]) if extra else "无"
+    if missing and extra:
+        summary = f"本次共漏写 {len(missing_with_duplicates)} 个单词，多写 {len(extra_with_duplicates)} 个单词。说明部分声音还没有准确对应到单词，既有没捕捉到的内容，也有听不确定后补写的内容。"
+    elif missing:
+        summary = f"本次共漏写 {len(missing_with_duplicates)} 个单词，没有多写。主要问题是部分声音没有及时听清或来不及写下来。"
+    elif extra:
+        summary = f"本次没有漏写，共多写 {len(extra_with_duplicates)} 个单词。主要问题是声音不确定时加入了原文中没有的词。"
     else:
-        reasons.append("遗漏内容较多。可能是听到生词或较长的一小段话后，注意力还停在前面，后面的内容就没跟上。")
-    if missed_function_words:
-        examples = "、".join(missed_function_words[:8])
-        reasons.append(f"容易漏掉像 the、to 这样常用的短词（{examples}）。说话时这些词通常读得又轻又快，所以不容易单独听清。")
-    if missed_content_words:
-        examples = "、".join(missed_content_words[:8])
-        reasons.append(f"部分关键词（{examples}）听到声音后，还不能马上认出、写出并想到意思。原因可能是几个词连着读时没听清、单词不熟，或者拼写反应较慢。")
-    if missed_contractions:
-        examples = "、".join(missed_contractions[:6])
-        reasons.append(f"缩写形式（{examples}）没有完整识别。缩写和前后词连读时声音会压缩，建议把它们作为一个声音整体练习。")
-    if extra:
-        examples = "、".join(list(dict.fromkeys(extra))[:8])
-        reasons.append(f"听写中出现了原文没有的词（{examples}）。你可能是根据整句话的意思猜了一个词，或把相近的声音听成了更熟悉的单词。")
-    if not missing and not extra:
-        reasons.append("本次没有明显漏词或多写词，建议下一轮减少暂停次数，检查在连续播放下是否仍能保持准确。")
-    reasons.append("下一轮建议：先完整听一遍，找出需要连在一起理解的小段；再逐句检查没听清的地方；最后跟着困难片段一起读三遍，然后重新听写。")
-    diagnosis = "\n\n".join(f"• {reason}" for reason in reasons)
+        summary = "本次没有漏写或多写，听写内容与原文的单词一致。"
+
+    diagnosis = f"1. 漏写的单词\n{missing_text}\n\n2. 多写的单词\n{extra_text}\n\n3. 总结\n{summary}"
     return {"score": score, "missing": missing[:30], "extra": extra[:30], "diagnosis": diagnosis}
 
 def concise_analysis(text: str) -> dict[str, str]:
@@ -179,6 +159,9 @@ def analyze(body: TextRequest):
         (r"\blook (?:it|that|this|them|\w+) up\b", "look + 内容 + up", "查找、查询", "I'll look it up later."),
         (r"\bmake sure\b", "make sure + 一句话", "确认、确保", "Make sure you lock the door."),
         (r"\bfind out\b", "find out + 名词 / 疑问词", "查明、发现", "Let's find out why it failed."),
+        (r"\b(?:think|thinks|thinking|thought) about\b", "think about + 名词 / doing", "思考、考虑某件事", "Think about what you want to achieve."),
+        (r"\b(?:pop|pops|popped|popping) into\b", "pop into + 地点 / one's mind", "突然进入某处；突然出现在脑海里", "An idea popped into my mind."),
+        (r"\b(?:give|gives|giving|gave|given)(?:\s+\w+){0,3}\s+(?:the\s+)?benefit of(?:\s+the\s+doubt)?\b", "give + somebody + the benefit of the doubt", "在证据不足时先选择相信某人", "I'll give her the benefit of the doubt."),
         (r"\b(?:come|comes|came|coming) up with\b", "come up with + 名词", "想出一个办法或主意", "She came up with a better plan."),
         (r"\blook forward to\b", "look forward to + 名词 / doing", "期待某事", "I look forward to meeting you."),
         (r"\bbe used to\b", "be used to + 名词 / doing", "习惯于某事", "I'm used to getting up early."),
@@ -352,6 +335,32 @@ def analyze(body: TextRequest):
             ))
         return notes
 
+    grammar_points = []
+    seen_grammar_points = set()
+    grammar_examples = {
+        "present_perfect": "I have finished today's practice.（我已经完成了今天的练习。）",
+        "passive": "English is spoken in many countries.（许多国家都使用英语。）",
+        "modal": "You can improve through daily practice.（你可以通过每天练习取得进步。）",
+        "infinitive": "I want to improve my listening.（我想提高自己的听力。）",
+        "prep_gerund": "I learn English by listening every day.（我通过每天听英语来学习。）",
+        "relative_clause": "I need a method that works for me.（我需要一种适合我的方法。）",
+        "noun_clause": "I know that practice takes time.（我知道练习需要时间。）",
+        "adverbial_clause": "I keep listening even though it is difficult.（即使有困难，我也会继续听。）",
+        "comparative": "I feel more confident than before.（我比以前更自信了。）",
+        "simple_past": "I practiced listening yesterday.（我昨天练习了听力。）",
+        "basic_sentence": "I practice English every day.（我每天练习英语。）",
+    }
+
+    def add_grammar_point(key: str, title: str, sentence: str, structure: str, explanation: str):
+        if key in seen_grammar_points:
+            return
+        seen_grammar_points.add(key)
+        grammar_points.append(
+            f"语法点：{title}｜{structure}\n"
+            f"怎么用：{explanation}\n"
+            f"例句：{grammar_examples[key]}"
+        )
+
     for sentence in sentences:
         lower = sentence.lower()
         for regex, template, meaning, example in phrase_rules:
@@ -364,47 +373,40 @@ def analyze(body: TextRequest):
                     f"  例句：{example}"
                 )
 
-        chunks, dictation_chunks = listening_chunks(sentence)
-        structure_notes = []
-        for structure_type, note in explain_that_and_what(sentence):
-            if structure_type not in seen_structure_types:
-                seen_structure_types.add(structure_type)
-                structure_notes.append(note)
-        listening_line = " / ".join(chunks)
-        dictation_line = " / ".join(dictation_chunks)
-        details = "\n".join(f"  {index + 1}. {chunk} → {chunk_role(chunk, index)}" for index, chunk in enumerate(chunks))
-        if structure_notes:
-            grammar_explanation = "\n\n".join(structure_notes)
-        elif len(chunks) > 1:
-            grammar_explanation = (
-                "  句式理解：这句话由一个主要内容和补充信息组成。先抓住第一段的主干，"
-                "再根据连接词判断后面是在补充、转折，还是说明原因、条件或结果。\n"
-                "  可以套用：主句 + 连接词 + 补充内容"
-            )
-        else:
-            grammar_explanation = (
-                "  句式理解：这是一个以主语和谓语为核心的完整句子。听的时候先找“谁或什么”，"
-                "再找“做了什么或是什么状态”，其余内容用于补充对象、时间、地点或方式。\n"
-                "  可以套用：主语 + 谓语 + 其他补充信息"
-            )
-        sentence_structures.append(
-            f"• 原句：{sentence}\n"
-            f"  理解意群：{listening_line}\n"
-            f"  听写意群：{dictation_line}\n"
-            f"  每一段的作用：\n{details}\n\n"
-            + grammar_explanation
-        )
+        if re.search(r"\b(?:have|has)\s+(?:\w+ed|been|done|gone|seen|made|taken|given|known|written|spoken)\b", lower):
+            add_grammar_point("present_perfect", "现在完成时", sentence, "have / has + 过去分词", "表达过去发生、但与现在仍有联系的动作或经历。")
+        if re.search(r"\b(?:am|is|are|was|were|be|been|being)\s+(?:\w+ed|\w+en|made|done|known|given|seen|built)\b", lower):
+            add_grammar_point("passive", "被动语态", sentence, "be + 过去分词", "强调动作的承受者或结果，而不是强调谁做了这个动作。")
+        if re.search(r"\b(?:can|could|will|would|should|may|might|must)\s+[a-z]+\b", lower):
+            add_grammar_point("modal", "情态动词后接动词原形", sentence, "can / should / must 等 + 动词原形", "表达能力、建议、可能性或必要性；情态动词后面的动词不加 to，也不随主语变化。")
+        if re.search(r"\bto\s+[a-z]+\b", lower):
+            add_grammar_point("infinitive", "动词不定式", sentence, "to + 动词原形", "常用来表达目的、计划、需要或想要做的事情。")
+        if re.search(r"\b(?:in|on|at|by|for|from|without|instead of|about|of|to)\s+[a-z]+ing\b", lower):
+            add_grammar_point("prep_gerund", "介词后接动名词", sentence, "介词 + doing", "介词后需要用动名词形式，不能直接接动词原形。")
+        if re.search(r"\b(?:who|which|that)\s+(?:is|are|was|were|has|have|can|will|[a-z]+s?\b)", lower):
+            add_grammar_point("relative_clause", "定语从句", sentence, "名词 + who / which / that + 补充说明", "在名词后补充它的特征或作用；who 指人，which 指物，that 通常都可以指。")
+        if re.search(r"\b(?:think|know|believe|feel|hope|say|realize|mean|notice|hear|learn|show|find(?:\s+out)?)\b[^.!?]*\b(?:that|what|why|how)\b", lower):
+            add_grammar_point("noun_clause", "宾语从句", sentence, "动词 + that / what / why / how + 完整内容", "把一个完整想法放在动词后面，说明所想、所知、所发现或所表达的具体内容。")
+        if re.search(r"\b(?:because|although|though|even though|if|unless|when|while|as soon as)\b", lower):
+            add_grammar_point("adverbial_clause", "状语从句", sentence, "主句 + because / if / when 等 + 从句", "用连接词补充原因、条件、时间或转折，让两个相关意思组成一句话。")
+        if re.search(r"\b(?:more|less)\s+[a-z]+(?:\s+than)?\b|\b[a-z]+er\s+than\b", lower):
+            add_grammar_point("comparative", "比较级", sentence, "比较级 + than + 比较对象", "比较两个人或事物在程度、状态或特点上的差异。")
+        if re.search(r"\b(?:yesterday|last\s+\w+|ago)\b|\b(?:was|were|did|went|came|had|made|said|took|felt)\b", lower):
+            add_grammar_point("simple_past", "一般过去时", sentence, "主语 + 动词过去式", "描述过去某个时间发生并已经结束的动作或状态。")
+
+    if not grammar_points and sentences:
+        add_grammar_point("basic_sentence", "主语＋谓语的基本句型", sentences[0], "主语 + 谓语 + 其他信息", "先说明谁或什么，再说明动作或状态；时间、地点、方式等信息放在后面补充。")
 
     def unique(items):
         return list(dict.fromkeys(items))
 
     phrases_result = "\n\n".join(unique(found_phrases))
-    structures_result = "\n\n".join(sentence_structures)
+    structures_result = "\n\n".join(f"{index}. {item}" for index, item in enumerate(grammar_points, 1))
     combined = []
     if phrases_result:
         combined.append("✨ 可以用在日常表达里的短语\n\n" + phrases_result)
     if structures_result:
-        combined.append(f"🧩 句式与长句拆分（共 {len(sentence_structures)} 句）\n\n" + structures_result)
+        combined.append(f"🧩 常用语法点（共 {len(grammar_points)} 个）\n\n" + structures_result)
     return {"analysis": "\n\n".join(combined), "patterns": phrases_result, "structure": structures_result}
 
 @app.post("/api/speaking/analyze")

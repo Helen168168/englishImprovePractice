@@ -15,7 +15,6 @@ const form = reactive<Exercise>(emptyExercise()), analyzing = ref(false), scorin
 const dictationMode = ref(false)
 const coverRef = ref<InstanceType<typeof DictationCover> | null>(null)
 const coverPreview = ref<{ cover: string; comparison: string } | null>(null)
-const listeningMode = ref<'meaning' | 'dictation'>('meaning')
 let recognition: { start: () => void; stop: () => void; onresult: ((event: any) => void) | null; onend: (() => void) | null; onerror: (() => void) | null; lang: string; continuous: boolean; interimResults: boolean } | null = null
 const sections = ['听写读', '复盘', '媒体内容']
 const dailyQuotes = [
@@ -35,27 +34,22 @@ const dailyQuote = dailyQuotes[Math.floor(new Date(quoteDate.getFullYear(), quot
 const fixedLongTermProblems = '听一句话时还停留在某个单词，整句话都练完了，反应跟不上。\n较长的句子听到后半部分时，容易忘记前面说了什么，最后整句就混乱了。\n听到每个单词后都急着翻译成中文，结果单词虽然听到了，却来不及理解整句话。'
 const active = ref(0)
 const listeningGuides = computed(() => {
-  const guides: Array<{ sentence: string; meaning: string; dictation: string }> = []
-  let current: { sentence: string; meaning: string; dictation: string } | null = null
+  const guides: Array<{ sentence: string; meaning: string }> = []
+  let current: { sentence: string; meaning: string } | null = null
   for (const rawLine of form.structure.split('\n')) {
     const line = rawLine.trim()
     if (line.startsWith('• 原句：')) {
-      if (current && (current.meaning || current.dictation)) guides.push(current)
-      current = { sentence: line.slice('• 原句：'.length), meaning: '', dictation: '' }
+      if (current?.meaning) guides.push(current)
+      current = { sentence: line.slice('• 原句：'.length), meaning: '' }
     } else if (current && line.startsWith('理解意群：')) {
       current.meaning = line.slice('理解意群：'.length)
-    } else if (current && line.startsWith('听写意群：')) {
-      current.dictation = line.slice('听写意群：'.length)
     }
   }
-  if (current && (current.meaning || current.dictation)) guides.push(current)
+  if (current?.meaning) guides.push(current)
   return guides
 })
 const meaningListeningChunks = computed(() => listeningGuides.value.flatMap(guide =>
   guide.meaning.split(/\s+\/\s+/).map(chunk => chunk.trim()).filter(Boolean)
-))
-const dictationListeningChunks = computed(() => listeningGuides.value.flatMap(guide =>
-  guide.dictation.split(/\s+\/\s+/).map(chunk => chunk.trim()).filter(Boolean)
 ))
 const structureForDisplay = computed(() => form.structure
   .split('\n')
@@ -120,7 +114,7 @@ async function scoreIt() {
   if (!form.original.trim()) return ElMessage.warning('请先填写英文原文')
   if (!form.dictation.trim()) return ElMessage.warning('请先完成听写内容')
   scoring.value = true
-  try { const result = await scoreDictation(form.original, form.dictation); score.value = result.score; form.mistakes = result.diagnosis } catch { ElMessage.error('评分服务未启动') } finally { scoring.value = false }
+  try { const result = await scoreDictation(form.original, form.dictation); score.value = result.score; form.mistakes = result.diagnosis; dictationMode.value = false } catch { ElMessage.error('评分服务未启动') } finally { scoring.value = false }
 }
 async function generateDictationCover() {
   if (!form.original.trim()) return ElMessage.warning('请先填写英文原文')
@@ -136,9 +130,8 @@ async function generateDictationCover() {
   } catch (error) { ElMessage.error(error instanceof Error ? error.message : '封面生成失败，请确认评分服务已启动') }
   finally { scoring.value = false }
 }
-async function startDictation(mode: 'meaning' | 'dictation') {
+async function startDictation() {
   if (!form.original.trim()) return ElMessage.warning('请先粘贴英文原文')
-  listeningMode.value = mode
   await analyze()
   dictationMode.value = true
 }
@@ -208,10 +201,9 @@ onMounted(hydrate); watch(() => route.params.id, hydrate)
     <header class="page-head practice-toolbar"><div class="daily-quote"><strong>{{ dailyQuote.en }}</strong><span>{{ dailyQuote.zh }}</span></div><div class="practice-row"><div class="inline-field title-field"><span>打卡标题</span><el-input v-model="form.title" placeholder="第 26 天打卡" /></div><div class="inline-field review-field"><span>下次复习</span><el-date-picker v-model="form.nextReviewAt" value-format="YYYY-MM-DD" type="date" /></div><div class="inline-field mastery-field"><span>掌握状态</span><el-select v-model="form.mastery"><el-option label="学习" value="learning"/><el-option label="复习" value="review"/><el-option label="已掌握" value="mastered"/></el-select></div><el-button type="primary" size="large" :icon="Check" @click="save">保存练习</el-button></div></header>
     <div class="steps"><button v-for="(s,i) in sections" :key="s" :class="{active:active===i,done:active>i}" @click="active=i"><span>{{ i+1 }}</span>{{ s }}</button></div>
     <el-card v-show="active===0" shadow="never">
-      <template #header><div class="card-title"><span class="shadowing-status">{{ dictationMode ? `${listeningMode === 'meaning' ? '理解意群' : '听写意群'} · 原文已隐藏` : '原文已显示' }}</span><div class="mode-buttons"><el-button :type="dictationMode && listeningMode === 'meaning' ? 'primary' : 'default'" :loading="analyzing && listeningMode === 'meaning'" @click="startDictation('meaning')">理解意群</el-button><el-button :type="dictationMode && listeningMode === 'dictation' ? 'primary' : 'default'" :loading="analyzing && listeningMode === 'dictation'" @click="startDictation('dictation')">听写意群</el-button><el-button :type="!dictationMode ? 'primary' : 'default'" @click="startShadowing">查看原文</el-button><el-button :disabled="dictationMode" :loading="scoring" @click="scoreIt">听写评分</el-button></div></div></template>
-      <SpeechPlayer :text="form.original" :meaning-chunks="meaningListeningChunks" :dictation-chunks="dictationListeningChunks" :mode="listeningMode"/>
+      <template #header><div class="card-title"><span class="shadowing-status">{{ dictationMode ? '听写 · 原文已隐藏' : '影子跟读 · 原文已显示' }}</span><div class="mode-buttons"><el-button :type="dictationMode ? 'primary' : 'default'" :loading="analyzing" @click="startDictation">听写</el-button><el-button :type="!dictationMode ? 'primary' : 'default'" @click="startShadowing">影子跟读</el-button><el-button :loading="scoring" @click="scoreIt">听写评分</el-button></div></div></template>
+      <SpeechPlayer :text="form.original" :meaning-chunks="meaningListeningChunks"/>
       <template v-if="!dictationMode"><label>英文原文<el-input v-model="form.original" type="textarea" :rows="7" placeholder="Paste today's English material here..."/></label></template>
-      <div v-else class="hidden-original"><div class="hidden-icon">Aa</div><div><b>原文已隐藏</b><p>播放器将按照你选择的意群方式逐段朗读。</p></div></div>
       <div class="practice-grid bottom-practice"><label>听写内容<el-input v-model="form.dictation" type="textarea" :rows="9" placeholder="播放朗读，逐句写下你听到的内容..."/></label><label>听写困难原因分析<el-input v-model="form.mistakes" type="textarea" :rows="9" placeholder="自动评分后，将用简单的话说明哪些词没听清，以及可能的原因..."/></label></div>
       <el-alert v-if="score!==null && !dictationMode" :title="`本次听写得分：${score} 分`" type="success" :closable="false" show-icon/>
       <el-alert v-if="dictationMode" title="听写模式中不会显示评分和答案提示" type="info" :closable="false" show-icon/>
