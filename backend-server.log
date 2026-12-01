@@ -1,2 +1,7 @@
 INFO:     127.0.0.1:64963 - "GET /api/health HTTP/1.1" 200 OK
 INFO:     127.0.0.1:50382 - "POST /api/xiaohongshu/generate HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64298 - "POST /api/dictation/score HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64300 - "POST /api/xiaohongshu/generate HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60854 - "POST /api/dictation/score HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59067 - "POST /api/dictation/score HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60651 - "POST /api/xiaohongshu/generate HTTP/1.1" 200 OK
