@@ -1,2 +1,13 @@
-INFO:     127.0.0.1:62793 - "GET /api/health HTTP/1.1" 200 OK
-INFO:     127.0.0.1:60434 - "POST /api/analyze HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56148 - "GET /docs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52508 - "GET /docs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56639 - "GET /api/auth/routes HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:50063 - "POST /api/analyze HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56437 - "POST /api/dictation/score HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52589 - "POST /api/analyze HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55890 - "POST /api/analyze HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64329 - "POST /api/dictation/score HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52748 - "POST /api/speaking/analyze HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62873 - "POST /api/dictation/score HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62992 - "POST /api/dictation/score HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58435 - "POST /api/xiaohongshu/generate HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55230 - "POST /api/dictation/score HTTP/1.1" 200 OK

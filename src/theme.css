@@ -105,9 +105,6 @@ textarea::placeholder,
 }
 
 .steps span,
-.player,
-.hidden-original,
-.listening-guide,
 .share-section,
 .analysis-empty {
   background-color: var(--app-theme);

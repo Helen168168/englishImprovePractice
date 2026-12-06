@@ -11,7 +11,6 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE)) {
         const store = db.createObjectStore(STORE, { keyPath: 'id' })
         store.createIndex('date', 'date')
-        store.createIndex('topic', 'topic')
       }
     }
     request.onsuccess = () => resolve(request.result)
@@ -34,5 +33,4 @@ export const exerciseDb = {
   all: () => request<Exercise[]>('readonly', s => s.getAll()),
   get: (id: string) => request<Exercise | undefined>('readonly', s => s.get(id)),
   put: (item: Exercise) => request<IDBValidKey>('readwrite', s => s.put(item)),
-  remove: (id: string) => request<undefined>('readwrite', s => s.delete(id) as IDBRequest<undefined>),
 }
