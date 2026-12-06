@@ -1,36 +1,31 @@
 # 朗读模块说明
 
-## 当前实现
+## 当前生产实现
 
-- 引擎：OpenAI Realtime API，模型 `gpt-realtime-2.1-mini`。
-- 音色：`marin`（英语质量优先）。
-- 音频：服务端接收 24 kHz 单声道 PCM，并封装成 WAV 返回浏览器。
-- 正常模式：模型输出速度 `1.0`，采用自然的美式英语会话速度。
-- 慢速模式：模型输出速度 `0.85`，同时用风格指令要求保留连读、弱读、重音和完整意群。
-- 生成单位：一次提交完整原文，模型先获得全文上下文；不再按单词、意群或句子分别生成。
-- 指令与内容：朗读风格放在 Realtime session 的 `instructions`；原文单独放在用户消息的 `input_text`，提示词不会作为朗读内容。
-- 播放：生成结果在页面内缓存，支持暂停、继续、进度跳转、从头重复、正常/慢速切换。
+- 前端组件：`src/components/SpeechPlayer.vue`。
+- API 客户端：`src/api.ts` 的 `generateSpeech()`，向 `/api/speech` 发送文本和语速。
+- 后端引擎：Edge TTS `edge-tts==7.4.2`，使用 `Communicate(text, voice, rate)` 合成 MP3。
+- 当前音色：`en-US-AriaNeural`。
+- 请求单位：播放器把收到的整段文本发起一次请求；后端不按意群拆分，不以多个 TTS 请求拼接，也不添加 SSML break。
+- 播放器支持播放/暂停、进度跳转、从头重播、1x/1.25x/1.5x/2x 语速选择及组件内音频缓存。
 
-## 原实现问题
+## 文本处理目标
 
-原播放器使用浏览器原生 `SpeechSynthesisUtterance`。它只设置了 `lang = en-US` 和 `rate`，没有指定音色，实际音色由操作系统和浏览器决定，也不能接收自然语言风格指令。播放器优先使用分析结果中的意群，并为每个意群创建一个独立 utterance；没有分析结果时也会逐句创建 utterance。每次开始下一段前还会调用 `speechSynthesis.cancel()`。
+遵循 [英语 TTS 文本处理规范](readRules.md)：完整句子朗读保留原文及标点，不切意群、不人为停顿；意群仅作学习辅助，不改写原文；听写模式一次播放一个完整句子并可重播。
 
-因此，语音引擎看不到完整段落上下文，每段都会重新建立韵律，段间存在额外的调度停顿；`1.5x` 和 `2x` 只是机械改变播放速率。`docs/readRules.md` 中的规则此前未被代码读取，不能影响实际语音。
+当前播放器在听写与影子跟读模式下仍共用同一个传入文本。听写模式现在隐藏原文，但播放器收到的仍是整段 `form.original`，因此“一次播放一个完整句子”尚未在生产代码落实。以上是已知差距，不应误认为已有功能。
 
-## 启动配置
+## Edge TTS 与 SSML
 
-后端启动前设置 OpenAI API 密钥（不要把密钥放进前端或提交到仓库）：
+项目固定使用 Edge TTS 客户端库。`Communicate(text, ...)` 的公开接口输入是纯文本，库会转义文本并生成其内部 SSML。实验中自定义 `<break>` 请求曾收到 WebSocket close code 1007，没有生成音频；这不足以断定服务不支持 SSML 或 break 标签。相关代码、请求日志和待验证结论见 `experiments/edge-tts/`。
 
-```powershell
-$env:OPENAI_API_KEY = "your-api-key"
-pip install -r backend/requirements.txt
-uvicorn backend.main:app --reload
-```
+在 SSML 支持通过正式接口或可重复实测确认之前，生产合成遵循完整句子模式：传入原文，保留原标点，不注入自定义 SSML 标签。
 
-然后运行前端：
+## 已知验证状态
 
-```powershell
-npm run dev
-```
-
-页面上的“AI 语音”标签用于告知用户所听到的是 AI 生成的声音。
+- 普通文本 Edge TTS 合成：已成功生成 MP3。
+- 一次请求合成整段文本：由生产代码调用路径确认。
+- 自定义 SSML `<break>`：尚未成功生成有效 MP3，待验证。
+- 不同 Edge 英语音色的自然度对比：待实际生成和人工盲听。
+- 逗号、句号、问号的停顿时长及语调差异：待听评/声学分析。
+- 听写模式的逐完整句播放：当前尚未实现。

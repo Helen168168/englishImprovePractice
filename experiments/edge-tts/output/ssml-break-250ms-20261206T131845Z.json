@@ -1,0 +1,15 @@
+{
+  "edge_tts_version": "7.4.2",
+  "ssml": "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'><voice name='Microsoft Server Speech Text to Speech Voice (en-US, AriaNeural)'><prosody pitch='+0Hz' rate='+0%' volume='+0%'>And I know what you're thinking,<break time='250ms'/> too.</prosody></voice></speak>",
+  "received_paths": [
+    "turn.start"
+  ],
+  "frames": [
+    "type=TEXT",
+    "headers={'X-RequestId': 'b73e75f72d094c6ea4874fa3f1f1866a', 'Content-Type': 'application/json; charset=utf-8', 'Path': 'turn.start'}",
+    "close_code=1007"
+  ],
+  "audio_bytes": 0,
+  "mp3": null,
+  "status": "no_audio"
+}

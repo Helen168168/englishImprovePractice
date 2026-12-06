@@ -1,124 +1,55 @@
-# 英语自然语音朗读方案
+# 英语 TTS 文本处理规范
 
-## 1. 现有实现检查结论
+## 一、核心原则
 
-### 优化前的实现
+1. 保留原始英文句子的完整性。
+2. 不得为了划分意群而随意拆分完整句子。
+3. 不得在主谓、动词与宾语、系动词与表语之间人为插入停顿。
+4. 不得为了制造停顿而随意修改原文标点。
+5. 不得删除影响语义的连接词、介词和冠词。
 
-- 使用浏览器原生 `SpeechSynthesisUtterance`，不是第三方 TTS 服务或大模型语音接口。
-- 仅设置 `lang = "en-US"` 和 `rate`，没有指定固定音色；实际声音取决于用户的操作系统和浏览器。
-- 不支持通过自然语言指令控制口音、语气、情感、重音、节奏或停顿。
-- 原文优先按照分析结果中的意群拆分；没有分析结果时按照句子拆分。
-- 每个意群或句子都会创建一个独立的 utterance，下一段开始前还会调用 `speechSynthesis.cancel()`。
-- 原有正常、1.5 倍和 2 倍模式只是改变浏览器合成速率，不会重新组织自然的英语口语节奏。
-- 本文件原先记录的自然朗读要求没有被程序读取，也没有传递给语音引擎。
+## 二、完整句子朗读模式
 
-### 朗读不自然的主要原因
+- 使用原始英文文本进行语音合成。
+- 不进行意群拆分。
+- 不人为插入停顿标记。
+- 保留原始标点。
+- 优先保证句子的自然连贯性。
 
-1. 每个意群或句子独立生成，语音引擎无法理解完整段落的上下文。
-2. 每段都会重新建立语调和韵律，句间容易出现不必要的停顿。
-3. 浏览器原生语音的质量、音色和行为因设备而异，无法保证一致性。
-4. 只能使用 `lang`、`rate` 等基础参数，无法控制连读、弱读、重音和情感。
-5. 高倍速只是机械加速，不符合英语母语者真实表达的节奏。
+## 三、意群跟读模式
 
-## 2. 优化后的技术方案
+- 根据语义结构划分意群。
+- 不拆分固定搭配和语义完整的短语。
+- 不在主谓、动宾等紧密语法结构之间划分。
+- 意群仅用于辅助学习，不改变原始文本。
 
-### 模型与音频参数
+## 四、听写模式
 
-- 语音模型：`gpt-realtime-2.1-mini`
-- 音色：`marin`
-- 输出格式：24 kHz、单声道 PCM，由后端封装为 WAV
-- 正常模式：模型输出速度 `1.0`
-- 慢速模式：模型输出速度 `0.85`，并使用独立的慢速朗读指令
-- 生成单位：尽量一次提交完整原文，至少保留完整段落，不按单词、意群或句子分别请求语音
+- 一次播放一个完整句子。
+- 支持重复播放。
+- 不按照意群自动切割音频。
+- 不人为增加意群间隔。
 
-### 调用方式
+## 五、工程实现约束
 
-后端通过 OpenAI Realtime WebSocket 生成音频：
+- 原始文本与辅助意群标注分开保存；任何意群信息都不能覆盖或改写原文。
+- 完整句子朗读的合成输入必须保留原始标点和句子内容。
+- 听写单元可以按原文句界逐句选取，但句内不得再次拆分。
+- 只有明确的用户播放操作可触发播放；同一音频重播优先复用已生成结果。
+- 若 TTS 引擎不支持可靠的 SSML 控制，使用其对原文标点的自然韵律，不把未验证的 XML 标签当普通文本提交。
 
-1. 将朗读风格放入 Realtime session 的 `instructions`。
-2. 将需要朗读的原文单独作为用户消息的 `input_text`。
-3. 不把朗读指令拼接进原文，避免提示词被当成内容朗读。
-4. 收集模型返回的 PCM 音频并封装成 WAV。
-5. 将模型返回的语音 transcript 与原文单词序列进行校验。
-6. 如果发现增加、删除、改写或重复内容，则拒绝返回该音频。
+## 六、当前生产实现状态（2026-12-06）
 
-### 播放器能力
+- `SpeechPlayer.vue` 将传入文本整体交给前端 `/api/speech` 请求；组件本身不按意群或句子拆分。
+- `/api/speech` 使用 Edge TTS `Communicate(text, voice, rate)` 对整个请求文本合成一次，固定音色 `en-US-AriaNeural`；没有意群切分、多个 TTS 请求拼接或额外 SSML 停顿。
+- `PracticeEditor.vue` 的听写与影子跟读模式共用播放器。当前听写按钮隐藏原文，但播放器仍接收整段 `form.original`；尚未落实“听写模式一次播放一个完整句子”的规则。
+- 因此上面的规则是目标行为规范，不表示现有生产代码已经全部实现。更新生产播放行为需要单独的实现与验证任务。
 
-- 播放、暂停和继续。
-- 通过进度条前进或后退。
-- 从头重复播放。
-- 正常语速与自然慢速切换。
-- 按“原文 + 朗读模式”缓存已生成音频，重复播放不重复请求。
-- 原文或模式变化时停止当前音频并加载对应版本。
-- 页面明确显示“AI 语音”，告知用户声音由 AI 生成。
+## 七、验证清单
 
-## 3. 传递给语音模型的朗读规则
-
-以下内容作为 session `instructions`，与朗读原文分开传递：
-
-```text
-You are an expert American English narrator and pronunciation teacher.
-Read the user's text exactly as supplied. The user's message contains only the text to speak.
-Do not add, remove, rewrite, summarize, introduce, explain, or repeat any content.
-Understand the entire passage before speaking. Group words into natural thought groups and use
-native connected speech, reductions, sentence stress, intonation, rhythm, and emotion appropriate
-to the meaning. Avoid word-by-word delivery and artificial pauses. Preserve paragraph boundaries.
-{pace_instruction}
-```
-
-### 正常语速指令
-
-```text
-Speak at a clear, natural conversational pace used by an American English native speaker.
-```
-
-### 慢速指令
-
-```text
-Speak at a learner-friendly slow pace while preserving natural English rhythm,
-connected speech, reductions, and complete thought groups. Do not separate individual words.
-```
-
-## 4. 朗读质量要求
-
-1. 朗读前理解完整句子和段落的含义、上下文与情感。
-2. 根据语义划分意群，只在自然的位置停顿。
-3. 对承载核心信息的单词进行适当重读。
-4. 自然处理连读、弱读、缩读和英语口语节奏。
-5. 根据陈述句、疑问句、转折、强调及情感调整语调。
-6. 避免逐词朗读、刻意拖长单词和不必要的句间停顿。
-7. 模拟英语母语者的真实日常表达，而不是机械播报。
-8. 严格保持原文，不得增加、删除、改写、解释或重复内容。
-9. 慢速模式必须保持完整意群及自然节奏，不能把单词逐个拆开。
-10. 段落边界可以保留自然停顿，但不能破坏段落内部的语义连贯性。
-
-## 5. 安全与配置
-
-- OpenAI API 密钥只允许保存在后端环境变量中，不能写入前端代码或提交到仓库。
-- 后端从 `OPENAI_API_KEY` 环境变量读取密钥。
-- 单次朗读原文当前限制为 12,000 个字符。
-- 语音请求超时设置为 90 秒。
-
-启动后端前配置密钥并安装依赖：
-
-```powershell
-$env:OPENAI_API_KEY = "your-api-key"
-pip install -r backend/requirements.txt
-uvicorn backend.main:app --reload
-```
-
-启动前端：
-
-```powershell
-npm run dev
-```
-
-## 6. 验收标准
-
-- 前端不再调用 `speechSynthesis` 或 `SpeechSynthesisUtterance`。
-- 一次语音请求包含完整原文，而不是分别请求单词、意群或句子。
-- 风格指令与朗读原文在请求中保持分离。
-- 正常和慢速模式都具有自然的连读、弱读、重音与语调。
-- 暂停、继续、进度跳转和重复播放功能正常。
-- 输出 transcript 与原文不一致时，不向用户播放该音频。
-- API 密钥不会暴露在浏览器请求或前端构建产物中。
+- 完整朗读请求文本逐字保留原文内容及标点。
+- 完整句子朗读不按意群拆请求。
+- 听写选择一个原文句子时，一次播放完整句子并可重播。
+- 影子跟读可显示意群辅助标注，但底层原文与 TTS 输入不被改写。
+- 主谓、动宾、系表结构之间没有由程序人为添加的静音。
+- 语音结果由目标 Edge TTS 音色实听确认；未实听或未测量的停顿结论必须标注待验证。
